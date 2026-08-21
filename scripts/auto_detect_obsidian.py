@@ -11,24 +11,55 @@ import tkinter as tk
 
 def get_active_window_title():
     """获取当前活动窗口的标题"""
+    # 方法1: 使用 pywin32（最可靠）
     try:
-        # 使用 PowerShell 获取活动窗口
+        import win32gui
+        import win32process
+        hwnd = win32gui.GetForegroundWindow()
+        if hwnd:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            title = win32gui.GetWindowText(hwnd)
+            # 检查是否是 Obsidian 进程
+            try:
+                process_name = win32process.GetModuleFileNameEx(hwnd, 0).lower()
+                if 'obsidian' in process_name:
+                    return title
+            except:
+                pass
+            # 通过窗口标题判断
+            if 'Obsidian' in title:
+                return title
+            return title
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+    # 方法2: 使用 PowerShell（备用）
+    try:
+        ps_code = '''
+Add-Type @"
+    using System;
+    using System.Runtime.InteropServices;
+    public class Win32 {
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
+        [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+    }
+"@
+$hwnd = [Win32]::GetForegroundWindow()
+$pid = 0
+[Win32]::GetWindowThreadProcessId($hwnd, [ref]$pid) | Out-Null
+$title = New-Object System.Text.StringBuilder 256
+[Win32]::GetWindowText($hwnd, $title, $title.Capacity) | Out-Null
+$title.ToString()
+'''
         result = subprocess.run(
-            ['powershell', '-Command',
-             '(Get-Process -Id (Get-WindowInfo -ErrorAction SilentlyContinue).ProcessId)[0].MainWindowTitle'],
+            ['powershell', '-Command', ps_code],
             capture_output=True, text=True, timeout=5, encoding='utf-8', errors='replace'
         )
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.strip()
-    except:
-        pass
-
-    # 备用方案：使用 win32gui（如果可用）
-    try:
-        import win32gui
-        hwnd = win32gui.GetForegroundWindow()
-        if hwnd:
-            return win32gui.GetWindowText(hwnd)
     except:
         pass
 
@@ -37,58 +68,116 @@ def get_active_window_title():
 
 def is_obsidian_window(title):
     """检查是否为 Obsidian 窗口"""
+    if not title:
+        return False
     return 'Obsidian' in title or 'obsidian' in title.lower()
 
 
 def extract_filename_from_title(title):
     """从窗口标题中提取文件名"""
-    # Obsidian 标题格式: "文件名 - Obsidian"
-    if ' - Obsidian' in title:
-        filename = title.replace(' - Obsidian', '').strip()
-    elif ' - Obsidian.md' in title:
-        filename = title.replace(' - Obsidian.md', '').strip() + '.md'
-    else:
-        # 尝试其他格式
-        match = re.search(r'([^/\\:]+\.md)\s*[-–—]\s*Obsidian', title)
-        if match:
-            filename = match.group(1)
-        else:
-            return None
-    return filename
+    if not title:
+        return None
+
+    # 移除 Obsidian 相关的后缀/前缀
+    # 格式可能是:
+    # - "文件名 - Obsidian"
+    # - "文件名.md - Obsidian"
+    # - "对话框 -- Obsidian #数字 ..."
+    # - "文件名 -- Obsidian #数字 ..."
+
+    # 策略1: 直接移除 " - Obsidian" 或 " -- Obsidian" 后缀
+    for suffix in [' - Obsidian', ' -- Obsidian', ' - obsidian', ' -- obsidian']:
+        if title.endswith(suffix):
+            filename = title[:-len(suffix)].strip()
+            if filename and filename.endswith('.md'):
+                return filename
+            elif filename:
+                return filename + '.md'
+
+    # 策略2: 匹配 "文件名 -- Obsidian #数字 ..." 格式
+    match = re.match(r'^(.+?)\s*--\s*Obsidian\s+#\d+', title, re.IGNORECASE)
+    if match:
+        filename = match.group(1).strip()
+        if filename.endswith('.md'):
+            return filename
+        return filename + '.md'
+
+    # 策略3: 匹配 "文件名 - Obsidian" 格式（带可选的 .md）
+    match = re.match(r'^(.+?)\s*-\s*Obsidian', title, re.IGNORECASE)
+    if match:
+        filename = match.group(1).strip()
+        if filename.endswith('.md'):
+            return filename
+        return filename + '.md'
+
+    # 策略4: 如果标题以 .md 结尾，直接返回
+    if title.strip().lower().endswith('.md'):
+        return title.strip()
+
+    # 策略5: 尝试从标题中提取 .md 文件名
+    match = re.search(r'([\w\s\-\.]+\.md)', title, re.IGNORECASE)
+    if match:
+        return match.group(1)
+
+    # 策略6: 如果标题不包含 "编辑动作" 等 UI 元素，尝试使用整个标题
+    if '编辑动作' not in title and '对话框' not in title:
+        filename = title.strip()
+        if not filename.endswith('.md'):
+            filename += '.md'
+        return filename
+
+    return None
 
 
 def find_file_in_vault(filename, vault_paths=None):
     """在 Obsidian vault 中查找文件"""
     if vault_paths is None:
         vault_paths = get_default_vault_paths()
-    
+
     # 只匹配文件名（不含路径）
     base_name = os.path.basename(filename)
-    
+
     for vault_path in vault_paths:
         if not os.path.exists(vault_path):
             continue
-        
-        # 搜索匹配的 .md 文件
-        for root, dirs, files in os.walk(vault_path):
-            # 只搜索一级目录以提高速度
-            for f in files:
-                if f.lower() == base_name.lower():
-                    full_path = os.path.join(root, f)
+
+        # 使用 faster 搜索：os.listdir 只搜索当前目录
+        try:
+            for item in os.listdir(vault_path):
+                full_path = os.path.join(vault_path, item)
+                if os.path.isfile(full_path) and item.lower() == base_name.lower():
                     return full_path
-    
+
+            # 如果没找到，递归搜索子目录
+            for root, dirs, files in os.walk(vault_path):
+                for f in files:
+                    if f.lower() == base_name.lower():
+                        return os.path.join(root, f)
+        except Exception:
+            continue
+
     return None
 
 
 def get_default_vault_paths():
     """获取默认的 Obsidian vault 路径"""
     paths = []
-    
+
     # 从环境变量获取
     vault_env = os.environ.get('OBSIDIAN_VAULT')
     if vault_env:
         paths.append(vault_env)
-    
+
+    # 从注册表获取（Windows）
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Obsidian\Obsidian')
+        vault_path, _ = winreg.QueryValueEx(key, 'VaultPath')
+        paths.append(vault_path)
+        winreg.CloseKey(key)
+    except Exception:
+        pass
+
     # 常见位置
     home = os.path.expanduser('~')
     common_paths = [
@@ -97,19 +186,20 @@ def get_default_vault_paths():
         os.path.join(home, 'Obsidian Vault'),
         'D:/Obsidian/MyIOTO',  # 用户已知的 vault 路径
     ]
-    
+
     for p in common_paths:
         if os.path.exists(p):
             paths.append(p)
-    
-    # 去重
+
+    # 去重并保持顺序
     seen = set()
     unique_paths = []
     for p in paths:
-        if p not in seen:
-            seen.add(p)
+        p_normalized = p.replace('\\', '/').lower()
+        if p_normalized not in seen:
+            seen.add(p_normalized)
             unique_paths.append(p)
-    
+
     return unique_paths
 
 
@@ -118,34 +208,40 @@ def auto_detect_obsidian_file():
     try:
         # 获取活动窗口标题
         title = get_active_window_title()
-        print(f"Active window title: {title}")
-        
-        if not is_obsidian_window(title):
-            print("Obsidian is not the active window")
+        print(f"Active window title: '{title}'", file=sys.stderr)
+
+        if not title:
+            print("No active window found", file=sys.stderr)
             return None
-        
+
+        if not is_obsidian_window(title):
+            print(f"Window '{title}' is not Obsidian", file=sys.stderr)
+            return None
+
         # 提取文件名
         filename = extract_filename_from_title(title)
         if not filename:
-            print(f"Could not extract filename from title: {title}")
+            print(f"Could not extract filename from title: '{title}'", file=sys.stderr)
             return None
-        
-        print(f"Found filename: {filename}")
-        
+
+        print(f"Extracted filename: '{filename}'", file=sys.stderr)
+
         # 在 vault 中查找
         vault_paths = get_default_vault_paths()
-        print(f"Searching in vault paths: {vault_paths}")
-        
+        print(f"Vault paths: {vault_paths}", file=sys.stderr)
+
         full_path = find_file_in_vault(filename, vault_paths)
         if full_path:
-            print(f"Found file at: {full_path}")
+            print(f"Found file: '{full_path}'", file=sys.stderr)
             return full_path
         else:
-            print(f"File not found in vault")
+            print(f"File '{filename}' not found in any vault", file=sys.stderr)
             return None
-            
+
     except Exception as e:
-        print(f"Error auto-detecting file: {e}")
+        print(f"Error auto-detecting file: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc(file=sys.stderr)
         return None
 
 
