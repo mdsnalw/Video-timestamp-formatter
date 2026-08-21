@@ -368,14 +368,26 @@ class TimestampFormatterGUI:
             from auto_detect_obsidian import auto_detect_obsidian_file
             detected_path = auto_detect_obsidian_file()
             if detected_path:
-                # 清空当前内容并插入检测到的路径
-                self.single_file_path_entry.delete(0, tk.END)
-                self.single_file_path_entry.insert(0, detected_path)
-                # 显示提示
-                self.root.after(500, lambda: self.show_auto_detect_notice(detected_path))
+                # 确保 UI 已经渲染完成后再插入
+                self.root.after(100, lambda: self._insert_detected_path(detected_path))
+            else:
+                # 显示未找到的提示
+                self.root.after(100, self.show_detection_failed_notice)
         except Exception as e:
-            # 静默失败，不影响用户使用
+            # 显示错误提示
+            self.root.after(100, lambda: self.show_error_notice(f"自动检测失败: {str(e)}"))
             pass
+
+    def _insert_detected_path(self, path):
+        """插入检测到的路径并显示成功提示"""
+        try:
+            # 清空当前内容并插入检测到的路径
+            self.single_file_path_entry.delete(0, tk.END)
+            self.single_file_path_entry.insert(0, path)
+            # 显示提示
+            self.show_auto_detect_notice(path)
+        except Exception as e:
+            self.show_error_notice(f"插入路径失败: {str(e)}")
 
     def show_auto_detect_notice(self, path):
         """显示自动检测成功提示"""
@@ -383,13 +395,41 @@ class TimestampFormatterGUI:
             # 创建临时标签显示状态
             label = ttk.Label(
                 self.main_frame,
-                text="✓ 已自动识别 Obsidian 当前文档",
+                text=f"✓ 已自动识别: {os.path.basename(path)}",
                 foreground="green",
                 font=("Microsoft YaHei", 9)
             )
             label.grid(row=2, column=0, sticky=tk.W, pady=(0, 5))
-            # 3秒后移除提示
-            self.root.after(3000, label.destroy)
+            # 5秒后移除提示
+            self.root.after(5000, label.destroy)
+        except Exception:
+            pass
+
+    def show_detection_failed_notice(self):
+        """显示检测失败提示"""
+        try:
+            label = ttk.Label(
+                self.main_frame,
+                text="⚠ 未检测到 Obsidian 当前文档，请手动输入路径",
+                foreground="orange",
+                font=("Microsoft YaHei", 9)
+            )
+            label.grid(row=2, column=0, sticky=tk.W, pady=(0, 5))
+            self.root.after(5000, label.destroy)
+        except Exception:
+            pass
+
+    def show_error_notice(self, message):
+        """显示错误提示"""
+        try:
+            label = ttk.Label(
+                self.main_frame,
+                text=f"✗ {message}",
+                foreground="red",
+                font=("Microsoft YaHei", 9)
+            )
+            label.grid(row=2, column=0, sticky=tk.W, pady=(0, 5))
+            self.root.after(5000, label.destroy)
         except Exception:
             pass
     
