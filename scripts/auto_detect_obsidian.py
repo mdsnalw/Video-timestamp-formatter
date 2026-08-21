@@ -11,31 +11,52 @@ import tkinter as tk
 
 def get_active_window_title():
     """获取当前活动窗口的标题"""
-    # 方法1: 使用 pywin32（最可靠）
+    # 方法1: 使用 pywin32 查找 Obsidian 窗口
     try:
         import win32gui
         import win32process
-        hwnd = win32gui.GetForegroundWindow()
-        if hwnd:
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+
+        obsidian_windows = []
+
+        def enum_windows_callback(hwnd, results):
+            """枚举所有窗口并收集 Obsidian 窗口"""
             title = win32gui.GetWindowText(hwnd)
-            # 检查是否是 Obsidian 进程
-            try:
-                process_name = win32process.GetModuleFileNameEx(hwnd, 0).lower()
-                if 'obsidian' in process_name:
-                    return title
-            except:
-                pass
-            # 通过窗口标题判断
-            if 'Obsidian' in title:
-                return title
-            return title
+            if 'Obsidian' in title or 'obsidian' in title.lower():
+                try:
+                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                    # 检查窗口是否可见
+                    if win32gui.IsWindowVisible(hwnd):
+                        results.append((hwnd, title, pid))
+                except:
+                    pass
+
+        results = []
+        win32gui.EnumWindows(enum_windows_callback, results)
+
+        if results:
+            # 返回第一个可见的 Obsidian 窗口标题
+            return results[0][1]
+
     except ImportError:
         pass
     except Exception:
         pass
 
-    # 方法2: 使用 PowerShell（备用）
+    # 方法2: 使用 pygetwindow（备用）
+    try:
+        import pygetwindow as pgw
+        obsidian_windows = pgw.getWindowsWithTitle('Obsidian')
+        if obsidian_windows:
+            # 优先返回活动窗口，其次返回最前面的窗口
+            for win in obsidian_windows:
+                if win.isActive:
+                    return win.title
+            # 返回最前面的窗口
+            return obsidian_windows[0].title
+    except Exception:
+        pass
+
+    # 方法3: 使用 PowerShell（最后备用）
     try:
         ps_code = '''
 Add-Type @"
