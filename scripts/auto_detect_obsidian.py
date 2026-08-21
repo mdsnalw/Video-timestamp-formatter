@@ -78,23 +78,35 @@ def extract_filename_from_title(title):
     if not title:
         return None
 
-    # 移除 Obsidian 相关的后缀/前缀
-    # 格式可能是:
+    # Obsidian 标题格式示例:
     # - "文件名 - Obsidian"
     # - "文件名.md - Obsidian"
+    # - "文件名 - Vault名称 - Obsidian"
+    # - "文件名 - Vault名称 - Obsidian 1.12.4"
     # - "对话框 -- Obsidian #数字 ..."
-    # - "文件名 -- Obsidian #数字 ..."
 
-    # 策略1: 直接移除 " - Obsidian" 或 " -- Obsidian" 后缀
+    # 策略1: 移除版本号和 Obsidian 后缀
+    # 先移除版本号 "1.12.4" 等
+    title_clean = re.sub(r'\s*-\s*Obsidian\s+\d+\.\d+\.\d+$', ' - Obsidian', title)
+
+    # 策略2: 匹配 "文件名 - Vault名称 - Obsidian" 格式
+    match = re.match(r'^(.+?)\s*-\s*[^-]+?\s*-\s*Obsidian$', title_clean, re.IGNORECASE)
+    if match:
+        filename = match.group(1).strip()
+        if filename.endswith('.md'):
+            return filename
+        return filename + '.md'
+
+    # 策略3: 直接移除 " - Obsidian" 后缀
     for suffix in [' - Obsidian', ' -- Obsidian', ' - obsidian', ' -- obsidian']:
-        if title.endswith(suffix):
-            filename = title[:-len(suffix)].strip()
+        if title_clean.endswith(suffix):
+            filename = title_clean[:-len(suffix)].strip()
             if filename and filename.endswith('.md'):
                 return filename
             elif filename:
                 return filename + '.md'
 
-    # 策略2: 匹配 "文件名 -- Obsidian #数字 ..." 格式
+    # 策略4: 匹配 "文件名 -- Obsidian #数字 ..." 格式
     match = re.match(r'^(.+?)\s*--\s*Obsidian\s+#\d+', title, re.IGNORECASE)
     if match:
         filename = match.group(1).strip()
@@ -102,24 +114,24 @@ def extract_filename_from_title(title):
             return filename
         return filename + '.md'
 
-    # 策略3: 匹配 "文件名 - Obsidian" 格式（带可选的 .md）
-    match = re.match(r'^(.+?)\s*-\s*Obsidian', title, re.IGNORECASE)
+    # 策略5: 匹配 "文件名 - Obsidian" 格式（带可选的 .md）
+    match = re.match(r'^(.+?)\s*- Obsidian', title, re.IGNORECASE)
     if match:
         filename = match.group(1).strip()
         if filename.endswith('.md'):
             return filename
         return filename + '.md'
 
-    # 策略4: 如果标题以 .md 结尾，直接返回
+    # 策略6: 如果标题以 .md 结尾，直接返回
     if title.strip().lower().endswith('.md'):
         return title.strip()
 
-    # 策略5: 尝试从标题中提取 .md 文件名
+    # 策略7: 尝试从标题中提取 .md 文件名
     match = re.search(r'([\w\s\-\.]+\.md)', title, re.IGNORECASE)
     if match:
         return match.group(1)
 
-    # 策略6: 如果标题不包含 "编辑动作" 等 UI 元素，尝试使用整个标题
+    # 策略8: 如果标题不包含 "编辑动作" 等 UI 元素，尝试使用整个标题
     if '编辑动作' not in title and '对话框' not in title:
         filename = title.strip()
         if not filename.endswith('.md'):
