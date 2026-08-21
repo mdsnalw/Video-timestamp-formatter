@@ -13,6 +13,7 @@ import sys
 import os
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox, filedialog
+import time
 
 # Add scripts directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -366,16 +367,67 @@ class TimestampFormatterGUI:
         """自动检测 Obsidian 当前打开的 Markdown 文件并填充路径"""
         try:
             from auto_detect_obsidian import auto_detect_obsidian_file
+            # 先尝试直接检测
             detected_path = auto_detect_obsidian_file()
             if detected_path:
-                # 确保 UI 已经渲染完成后再插入
                 self.root.after(100, lambda: self._insert_detected_path(detected_path))
-            else:
-                # 显示未找到的提示
-                self.root.after(100, self.show_detection_failed_notice)
+                return
+
+            # 如果直接检测失败，尝试使用快捷键复制路径
+            self.root.after(200, self._try_copy_path_via_keyboard_shortcut)
         except Exception as e:
             # 显示错误提示
             self.root.after(100, lambda: self.show_error_notice(f"自动检测失败: {str(e)}"))
+            pass
+
+    def _try_copy_path_via_keyboard_shortcut(self):
+        """使用快捷键复制 Obsidian 文档路径"""
+        try:
+            import pyautogui
+            import pygetwindow as pgw
+
+            # 查找 Obsidian 窗口
+            obsidian_windows = pgw.getWindowsWithTitle('Obsidian')
+            if not obsidian_windows:
+                self.root.after(50, self.show_detection_failed_notice)
+                return
+
+            # 获取最前端的 Obsidian 窗口
+            active_window = None
+            for win in obsidian_windows:
+                if win.isActive:
+                    active_window = win
+                    break
+
+            if not active_window:
+                self.root.after(50, self.show_detection_failed_notice)
+                return
+
+            # 确保 Obsidian 窗口在前台（不窃取焦点）
+            # 模拟快捷键 Alt+Ctrl+K 复制路径
+            pyautogui.PAUSE = 0.1
+            pyautogui.hotkey('alt', 'ctrl', 'k')
+
+            # 等待剪贴板更新
+            time.sleep(0.5)
+
+            # 从剪贴板获取路径
+            try:
+                clipboard_content = self.root.clipboard_get()
+                if clipboard_content and clipboard_content.endswith('.md'):
+                    self.root.after(100, lambda: self._insert_detected_path(clipboard_content.strip()))
+                    return
+            except:
+                pass
+
+            # 剪贴板为空或无效，尝试其他方法
+            self.root.after(50, self.show_detection_failed_notice)
+
+        except ImportError:
+            # pyautogui 不可用，尝试其他方式
+            self.root.after(50, self.show_detection_failed_notice)
+        except Exception as e:
+            self.root.after(50, lambda: self.show_error_notice(f"快捷键检测失败: {str(e)}"))
             pass
 
     def _insert_detected_path(self, path):
