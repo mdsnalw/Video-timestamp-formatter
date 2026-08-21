@@ -14,6 +14,9 @@ import os
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox, filedialog
 
+# Add scripts directory to path for imports
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 
 def _resource_path(filename: str) -> str:
     """Resolve path to a bundled resource. Works in both dev and PyInstaller builds.
@@ -287,19 +290,22 @@ class TimestampFormatterGUI:
             self.root.iconphoto(False, tk.PhotoImage(file=_resource_path("app_icon.png")))
         except Exception:
             pass
-        
+
         # 创建主框架
         self.main_frame = ttk.Frame(root, padding="20")
         self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        
+
         # 配置网格权重
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
         self.main_frame.columnconfigure(0, weight=1)
         self.main_frame.rowconfigure(4, weight=1)
-        
+
         # 初始化单文件处理界面
         self.setup_single_file_tab()
+
+        # 尝试自动检测 Obsidian 当前打开的文件
+        self.auto_detect_obsidian_file()
     
     def setup_single_file_tab(self):
         """设置单文件处理界面"""
@@ -355,6 +361,37 @@ class TimestampFormatterGUI:
             entry_widget.insert(0, clipboard_content)
         except Exception as e:
             messagebox.showwarning("提示", "剪贴板为空或无法获取内容！")
+
+    def auto_detect_obsidian_file(self):
+        """自动检测 Obsidian 当前打开的 Markdown 文件并填充路径"""
+        try:
+            from auto_detect_obsidian import auto_detect_obsidian_file
+            detected_path = auto_detect_obsidian_file()
+            if detected_path:
+                # 清空当前内容并插入检测到的路径
+                self.single_file_path_entry.delete(0, tk.END)
+                self.single_file_path_entry.insert(0, detected_path)
+                # 显示提示
+                self.root.after(500, lambda: self.show_auto_detect_notice(detected_path))
+        except Exception as e:
+            # 静默失败，不影响用户使用
+            pass
+
+    def show_auto_detect_notice(self, path):
+        """显示自动检测成功提示"""
+        try:
+            # 创建临时标签显示状态
+            label = ttk.Label(
+                self.main_frame,
+                text="✓ 已自动识别 Obsidian 当前文档",
+                foreground="green",
+                font=("Microsoft YaHei", 9)
+            )
+            label.grid(row=2, column=0, sticky=tk.W, pady=(0, 5))
+            # 3秒后移除提示
+            self.root.after(3000, label.destroy)
+        except Exception:
+            pass
     
     def process_single_file(self):
         """处理单文件"""
